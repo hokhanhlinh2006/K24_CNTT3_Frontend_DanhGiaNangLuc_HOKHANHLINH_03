@@ -20,18 +20,36 @@ export default function ProductsPage() {
   const [actionError, setActionError] = useState('');
   const setToast = useToast();
 
-  const query = searchParams.get('q') || '';
+  const urlQuery = searchParams.get('q') || '';
   const category = searchParams.get('category') || '';
   const status = searchParams.get('status') || '';
-  const page = readPage(searchParams.get('page'));
-  const debouncedQuery = useDebounce(query);
+  const rawPage = searchParams.get('page');
+  const page = readPage(rawPage);
+  const [searchInput, setSearchInput] = useState(urlQuery);
+  const [lastCommittedQuery, setLastCommittedQuery] = useState(urlQuery);
+  const debouncedSearch = useDebounce(searchInput, 300);
   const { data: products, total, loading, error, refetch } = useProductSearch({
-    q: debouncedQuery,
+    q: urlQuery.trim(),
     category,
     status,
     page,
   });
   const pageCount = Math.max(1, Math.ceil(total / 12));
+
+  useEffect(() => {
+    if (urlQuery === lastCommittedQuery) return;
+    setLastCommittedQuery(urlQuery);
+    setSearchInput(urlQuery);
+  }, [urlQuery, lastCommittedQuery]);
+
+  useEffect(() => {
+    if (urlQuery !== lastCommittedQuery) return;
+    if (debouncedSearch !== searchInput) return;
+    const trimmed = debouncedSearch.trim();
+    if (trimmed === urlQuery.trim()) return;
+    setLastCommittedQuery(trimmed);
+    updateSearch('q', trimmed);
+  }, [debouncedSearch, searchInput, urlQuery, lastCommittedQuery]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -46,14 +64,23 @@ export default function ProductsPage() {
   }, []);
 
   useEffect(() => {
-    if (!loading && page > pageCount) {
+    if (rawPage !== null && String(page) !== rawPage) {
+      setSearchParams((previous) => {
+        const next = new URLSearchParams(previous);
+        if (page <= 1) next.delete('page');
+        else next.set('page', String(page));
+        return next;
+      }, { replace: true });
+      return;
+    }
+    if (!loading && !error && page > pageCount) {
       setSearchParams((previous) => {
         const next = new URLSearchParams(previous);
         next.set('page', String(pageCount));
         return next;
       }, { replace: true });
     }
-  }, [loading, page, pageCount, setSearchParams]);
+  }, [rawPage, loading, error, page, pageCount, setSearchParams]);
 
   function updateSearch(key, value) {
     setSearchParams((previous) => {
@@ -63,6 +90,10 @@ export default function ProductsPage() {
       if (key !== 'page') next.delete('page');
       return next;
     });
+  }
+
+  function handleSearchChange(event) {
+    setSearchInput(event.target.value);
   }
 
   async function confirmDelete() {
@@ -101,8 +132,8 @@ export default function ProductsPage() {
           <input
             data-testid="search-input"
             type="search"
-            value={query}
-            onChange={(event) => updateSearch('q', event.target.value)}
+            value={searchInput}
+            onChange={handleSearchChange}
             placeholder="Tìm theo tên hoặc SKU..."
           />
         </label>
@@ -113,7 +144,7 @@ export default function ProductsPage() {
             value={category}
             onChange={(event) => updateSearch('category', event.target.value)}
           >
-            <option value="">Tất cả danh mục</option>
+            <option value="">Tất cả</option>
             {categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
@@ -124,9 +155,9 @@ export default function ProductsPage() {
             value={status}
             onChange={(event) => updateSearch('status', event.target.value)}
           >
-            <option value="">Tất cả trạng thái</option>
-            <option value="active">Đang bán</option>
-            <option value="inactive">Ngừng bán</option>
+            <option value="">Tất cả</option>
+            <option value="active">Đang kinh doanh</option>
+            <option value="inactive">Ngừng kinh doanh</option>
           </select>
         </label>
       </div>
@@ -172,7 +203,7 @@ export default function ProductsPage() {
           ← Trước
         </button>
         <span className="page-indicator">
-          Trang <strong data-testid="page-current">{page}</strong> / {pageCount}
+          Trang <span data-testid="page-current"><strong>{page}</strong> / {pageCount}</span>
         </span>
         <button
           className="button button-secondary"

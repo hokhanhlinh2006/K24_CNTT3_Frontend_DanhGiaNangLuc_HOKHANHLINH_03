@@ -22,7 +22,7 @@ export default function useProductSearch(params) {
       try {
         const response = await api.get('/products', {
           params: {
-            q: params.q,
+            q: (params.q || '').trim(),
             category: params.category,
             status: params.status,
             page: params.page,
